@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Survey Responses — Export</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:#f6f5f2; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 80px; }
+  .card { background:#fff; border-radius:14px; padding: 24px 26px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom:18px; }
+  h1 { font-size: 20px; margin: 0 0 6px; color:#1a1a2e; }
+  .sub { color:#6b6b76; font-size:13.5px; margin-bottom: 0; }
+  button { background:#8b7cf6; color:#fff; border:none; padding:11px 18px; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; margin-right:8px; margin-top:12px; }
+  button:disabled { background:#ccc; }
+  table { width:100%; border-collapse: collapse; font-size:12px; margin-top:16px; }
+  th, td { border:1px solid #eee; padding:6px 8px; text-align:left; white-space:nowrap; max-width:160px; overflow:hidden; text-overflow:ellipsis; }
+  th { background:#f9f8fd; position:sticky; top:0; }
+  .tablewrap { overflow-x:auto; max-height:500px; overflow-y:auto; }
+  .count { font-weight:600; color:#3b3b58; }
+  .status { font-size:13px; color:#8b7cf6; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Survey Response Export</h1>
+    <p class="sub">Pulls every response submitted through the survey form (shared storage) and lets you download them as a CSV for analysis.</p>
+    <button id="loadBtn">Load Responses</button>
+    <button id="downloadBtn" disabled>Download CSV</button>
+    <div class="status" id="status"></div>
+  </div>
+  <div class="card">
+    <p><span class="count" id="countText">No data loaded yet.</span></p>
+    <div class="tablewrap"><table id="dataTable"></table></div>
+  </div>
+</div>
+
+<script>
+let allRecords = [];
+let allColumns = [];
+
+document.getElementById("loadBtn").addEventListener("click", async () => {
+  const statusEl = document.getElementById("status");
+  const countEl = document.getElementById("countText");
+  statusEl.textContent = "Loading...";
+  try {
+    const idxResult = await window.storage.get("response_index", true);
+    const idx = idxResult ? JSON.parse(idxResult.value) : [];
+    if (idx.length === 0) {
+      countEl.textContent = "No responses submitted yet.";
+      statusEl.textContent = "";
+      return;
+    }
+    const records = [];
+    for (const id of idx) {
+      try {
+        const r = await window.storage.get(id, true);
+        if (r) records.push(JSON.parse(r.value));
+      } catch (e) { /* skip missing */ }
+    }
+    allRecords = records;
+    const colSet = new Set();
+    records.forEach(r => Object.keys(r).forEach(k => colSet.add(k)));
+    allColumns = Array.from(colSet);
+
+    countEl.textContent = records.length + " response(s) loaded.";
+    renderTable(records, allColumns);
+    document.getElementById("downloadBtn").disabled = records.length === 0;
+    statusEl.textContent = "Done.";
+  } catch (e) {
+    statusEl.textContent = "Error loading responses: " + e.message;
+  }
+});
+
+function renderTable(records, columns) {
+  const table = document.getElementById("dataTable");
+  let html = "<tr>" + columns.map(c => "<th>" + c + "</th>").join("") + "</tr>";
+  records.forEach(r => {
+    html += "<tr>" + columns.map(c => {
+      let v = r[c];
+      if (Array.isArray(v)) v = v.join("; ");
+      if (v === undefined) v = "";
+      return "<td title='" + String(v).replace(/'/g,"&#39;") + "'>" + String(v) + "</td>";
+    }).join("") + "</tr>";
+  });
+  table.innerHTML = html;
+}
+
+function toCSV(records, columns) {
+  const esc = (v) => {
+    if (Array.isArray(v)) v = v.join("; ");
+    if (v === undefined || v === null) v = "";
+    v = String(v).replace(/"/g, '""');
+    return '"' + v + '"';
+  };
+  const header = columns.map(esc).join(",");
+  const rows = records.map(r => columns.map(c => esc(r[c])).join(","));
+  return [header, ...rows].join("\r\n");
+}
+
+document.getElementById("downloadBtn").addEventListener("click", () => {
+  const csv = toCSV(allRecords, allColumns);
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "survey_responses.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
